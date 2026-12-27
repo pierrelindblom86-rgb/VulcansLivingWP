@@ -153,7 +153,6 @@ namespace FluxWall.Audio
                 // arrive every ~10 ms, so snapping made every second hop take 40 ms and
                 // capped the display at 25 fps (21 fps on real hardware).
                 _lastStepMs += (elapsed / HopMs) * HopMs;
-                if (now - _lastStepMs > HopMs) _lastStepMs = now;
                 return StepCore(now);
             }
         }

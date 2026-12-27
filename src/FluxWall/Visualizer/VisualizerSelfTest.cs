@@ -194,31 +194,24 @@ namespace FluxWall.Visualizer
             Check("8 kHz energy lands in the high bars", highIndex >= 34,
                 "strongest bar " + highIndex + " of 48");
 
-            // A silent input must not keep bars alive.
+            // A silent input must not keep bars alive and must not keep running the FFT.
             var silentAnalyzer = new SpectrumAnalyzer(48000, 48);
             Feed(silentAnalyzer, Tone(48000, 1000, 0.3, 0.5f));
             Thread.Sleep(1300);
             silentAnalyzer.Write(new float[48000], 48000);
+            silentAnalyzer.AnalyzeNow();          // the frame that detects silence analyses once
+            int fftsBefore = silentAnalyzer.Analyses;
             for (int i = 0; i < 20; i++) silentAnalyzer.AnalyzeNow();
+            int fftsDuringSilence = silentAnalyzer.Analyses - fftsBefore;
             var silentFrame = Snapshot(silentAnalyzer);
             Check("Silence decays the bars and flags the stream as silent",
                 silentFrame.Level < 0.01f && silentFrame.Silent && Max(silentFrame.Bars) < 0.05f,
                 string.Format("level={0:F3} silent={1} maxBar={2:F3}",
                     silentFrame.Level, silentFrame.Silent, Max(silentFrame.Bars)));
-
-            // A silent stream must not keep running the FFT on every tick.
-            var skipAnalyzer = new SpectrumAnalyzer(48000, 48);
-            Feed(skipAnalyzer, Tone(48000, 1000, 0.3, 0.5f));
-            Thread.Sleep(1300);
-            skipAnalyzer.Write(new float[48000], 48000);
-            for (int i = 0; i < 5; i++) skipAnalyzer.AnalyzeNow();
-            int fftsBefore = skipAnalyzer.Analyses;
-            for (int i = 0; i < 30; i++) skipAnalyzer.AnalyzeNow();
-            int fftsDuringSilence = skipAnalyzer.Analyses - fftsBefore;
             Check("Silent input skips FFT work",
-                skipAnalyzer.Silent && fftsDuringSilence == 0 && skipAnalyzer.Level < 0.01f,
+                silentFrame.Silent && fftsDuringSilence == 0 && silentFrame.Level < 0.01f,
                 string.Format("FFTs while silent={0}, level={1:F3}, silent={2}",
-                    fftsDuringSilence, skipAnalyzer.Level, skipAnalyzer.Silent));
+                    fftsDuringSilence, silentFrame.Level, silentFrame.Silent));
 
             // Sensitivity is a gain on the same audio.
             var quiet = new SpectrumAnalyzer(48000, 48);

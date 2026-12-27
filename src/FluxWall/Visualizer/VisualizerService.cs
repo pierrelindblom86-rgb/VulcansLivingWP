@@ -21,8 +21,10 @@ namespace FluxWall.Visualizer
     /// </summary>
     public sealed class VisualizerService : IDisposable
     {
-        // The active ~30 fps loop runs on CompositionTarget.Rendering, throttled to
-        // 33 ms (see OnFrameRendering); only the silent probe uses this timer.
+        // The timer only polls for new analyser frames; the analyser itself decides
+        // when 33 ms have passed. A 33 ms timer would round up to 46.9 ms (21 fps), so
+        // poll at 15 ms and take each frame as it arrives (~30 fps).
+        static readonly TimeSpan ActiveInterval = TimeSpan.FromMilliseconds(15);
         static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(250);   // silent screen
 
         readonly AppSettings _settings;
@@ -34,10 +36,7 @@ namespace FluxWall.Visualizer
         VisualizerWindow _window;
         LoopbackCapture _capture;
         SpectrumAnalyzer _analyzer;
-        DispatcherTimer _timer;                 // idle probe: 4 Hz while silent
-        bool _renderingHooked;                  // vsync-driven loop while audio plays
-        readonly System.Diagnostics.Stopwatch _renderClock = new System.Diagnostics.Stopwatch();
-        long _lastFrameTicks;
+        DispatcherTimer _timer;
         bool _disposed;
         bool _suspended;
         int _lastProduced = -1;
@@ -410,13 +409,9 @@ namespace FluxWall.Visualizer
         {
             if (_timer == null)
             {
-                // A 33 ms DispatcherTimer is rounded up to three 15.6 ms system timer
-                // ticks (46.9 ms = 21 fps). The active 30 fps loop is therefore driven by
-                // CompositionTarget.Rendering (one event per WPF frame) and this coarse
-                // timer only probes for sound while the desktop is silent.
                 _timer = new DispatcherTimer(DispatcherPriority.Render, _dispatcher)
                 {
-                    Interval = IdleInterval,
+                    Interval = ActiveInterval,
                 };
                 _timer.Tick += (s, e) => RenderTick();
             }
@@ -425,41 +420,9 @@ namespace FluxWall.Visualizer
 
         void StopTimer()
         {
-            SetActiveRendering(false);
             if (_timer == null) return;
             try { _timer.Stop(); } catch { }
             _timer = null;
-        }
-
-        void SetActiveRendering(bool active)
-        {
-            if (active == _renderingHooked) return;
-            if (active)
-            {
-                _renderClock.Restart();
-                _lastFrameTicks = 0;
-                CompositionTarget.Rendering += OnFrameRendering;
-                _renderingHooked = true;
-            }
-            else
-            {
-                CompositionTarget.Rendering -= OnFrameRendering;
-                _renderingHooked = false;
-                _renderClock.Stop();
-            }
-        }
-
-        void OnFrameRendering(object sender, EventArgs e)
-        {
-            if (!_renderingHooked) return;
-            long now = _renderClock.ElapsedTicks;
-            long interval = System.Diagnostics.Stopwatch.Frequency / 30; // 33.3 ms
-            if (now - _lastFrameTicks < interval) return;
-            // Keep the 33 ms phase instead of snapping to "now": on a 48 Hz compositor
-            // every other vsync is 41.7 ms, which snapped down to 24 fps.
-            _lastFrameTicks += interval;
-            if (now - _lastFrameTicks >= interval) _lastFrameTicks = now; // no backlog
-            RenderTick();
         }
 
         void RenderTick()
@@ -467,7 +430,7 @@ namespace FluxWall.Visualizer
             if (_window == null || _analyzer == null) return;
             if (_disposed || _suspended || !_window.IsVisible)
             {
-                SetActiveRendering(false);
+                SetTimerInterval(IdleInterval);
                 return;
             }
             try
@@ -506,14 +469,19 @@ namespace FluxWall.Visualizer
                         if (Math.Abs(_wave[i]) > 0.004f) { active = true; break; }
                 }
 
-                // Nothing on screen and nothing to show: the vsync hook is detached and
-                // the 4 Hz probe takes over. Any sound attaches the 30 fps loop again.
-                SetActiveRendering(active);
+                // Nothing on screen and nothing to show: probe only 4×/s. Any sound
+                // brings the 30 fps loop straight back.
+                SetTimerInterval(active ? ActiveInterval : IdleInterval);
             }
             catch (Exception e)
             {
                 Logger.Error(new Exception("Visualizer render tick failed", e));
             }
+        }
+
+        void SetTimerInterval(TimeSpan interval)
+        {
+            if (_timer != null && _timer.Interval != interval) _timer.Interval = interval;
         }
 
         #endregion
