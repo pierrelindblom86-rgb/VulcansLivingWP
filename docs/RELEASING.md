@@ -49,7 +49,12 @@ Built-in suites (each returns 0 only when everything passed):
 ```
 VulcansLivingWP.exe --layout-test=tmp\layouttest
 VulcansLivingWP.exe --update-test=tmp\updatetest
+VulcansLivingWP.exe --visualizer-test=tmp\visualizertest
 ```
+
+The visualizer test captures real system audio. Its silence checks ("Silence is detected and
+rendering stops when idle", "Silent desktop costs little CPU") only pass when nothing is audible on
+the default playback device, so pause music and videos before running it.
 
 End-to-end UI suites (see the README for arguments):
 
@@ -103,12 +108,15 @@ really should go.
 
 ## 5. Stage the release folder
 
-```
-copy installer\out\VulcansLivingWP_Setup.exe release\
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\stage-release.ps1
 ```
 
-Regenerate `release\SHA256SUMS.txt` with the new setup hash, and refresh `release\README.md` so it
-names 1.3.0 and links to the release page. Keep the source out of that folder: it belongs in Git.
+The script checks that the exe and the Setup carry the `version.props` version, writes
+`release\VulcansLivingWP_Setup.exe`, `release\VulcansLivingWP_<version>_Portable_win-x64.zip`
+(the exe, its `.config`, `app.ico` and `README.md` in a `VulcansLivingWP\` folder) and
+`release\SHA256SUMS.txt` (LF line endings). Refresh `release\README.md` so it names the new
+version and links to the release page. Keep the source out of that folder: it belongs in Git.
 
 ```powershell
 Get-FileHash release\VulcansLivingWP_Setup.exe -Algorithm SHA256

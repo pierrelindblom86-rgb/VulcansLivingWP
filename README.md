@@ -8,7 +8,7 @@
 
 Turn your own MP4 or MOV videos into animated desktop wallpapers. Use a different video on each monitor, or stretch one across all of them. It pauses when a fullscreen app or game is running.
 
-**[⬇ Download the installer](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/download/v1.3.6/VulcansLivingWP_Setup.exe)** &nbsp;·&nbsp; **[Latest release](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/latest)**
+**[⬇ Download the installer](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/download/v1.3.7/VulcansLivingWP_Setup.exe)** &nbsp;·&nbsp; **[Latest release](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/latest)**
 
 Free · Windows 10 (64-bit) or 11 · MIT license
 
@@ -27,6 +27,7 @@ Free · Windows 10 (64-bit) or 11 · MIT license
 | 🧭 **System tray controls** | Runs quietly in the system tray, with controls from the tray icon. |
 | ⌨️ **Ctrl+Alt+W hotkey** | Pause or resume the live wallpaper with a keyboard shortcut. The shortcut can be changed in Settings. |
 | 🚀 **Start with Windows** | Optionally launches when you sign in. |
+| 🎵 **Optional audio visualizer** | Bars, waveform or circle driven by system audio. Off by default, click-through when locked, and idle when the desktop is silent. |
 | 🆓 **Free to use** | Needs no account, and contains no advertising or telemetry. Licensed under MIT. |
 
 ## How it works
@@ -43,13 +44,12 @@ The image at the top is a real capture of Vulcans Living Wallpaper on a two-moni
 
 | File | What it is |
 |---|---|
-| [`VulcansLivingWP_Setup.exe`](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/download/v1.3.6/VulcansLivingWP_Setup.exe) | | Windows x64 installer, latest stable release (v1.3.6) |
-| [`VulcansLivingWP_1.3.6_Portable_win-x64.zip`](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/download/v1.3.6/VulcansLivingWP_1.3.6_Portable_win-x64.zip) | Portable Windows x64 ZIP: unzip it and run `VulcansLivingWP\VulcansLivingWP.exe`. No installation needed. |
-| [`SHA256SUMS.txt`](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/download/v1.3.6/SHA256SUMS.txt) | SHA-256 checksums for the installer and the portable ZIP |
+| [`VulcansLivingWP_Setup.exe`](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/download/v1.3.7/VulcansLivingWP_Setup.exe) | | Windows x64 installer, latest stable release (v1.3.7) |
+| [`VulcansLivingWP_1.3.7_Portable_win-x64.zip`](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/download/v1.3.7/VulcansLivingWP_1.3.7_Portable_win-x64.zip) | Portable Windows x64 ZIP: unzip it and run `VulcansLivingWP\VulcansLivingWP.exe`. No installation needed. |
+| [`SHA256SUMS.txt`](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases/download/v1.3.7/SHA256SUMS.txt) | SHA-256 checksums for the installer and the portable ZIP |
 | [All releases](https://github.com/pierrelindblom86-rgb/VulcansLivingWP/releases) | Earlier versions and release notes |
 
-$1
-**Portable version:** unzip `VulcansLivingWP_1.3.6_Portable_win-x64.zip` into a folder you keep, then run `VulcansLivingWP\VulcansLivingWP.exe`. Nothing is installed. Settings and your library are still stored in `%LOCALAPPDATA%\VulcansLivingWP` (see section 14 of the full documentation). If you turn on Start with Windows, keep the folder in place, because the startup entry points to that file.
+**Portable version:** unzip `VulcansLivingWP_1.3.7_Portable_win-x64.zip` into a folder you keep, then run `VulcansLivingWP\VulcansLivingWP.exe`. Nothing is installed. Settings and your library are still stored in `%LOCALAPPDATA%\VulcansLivingWP` (see section 14 of the full documentation). If you turn on Start with Windows, keep the folder in place, because the startup entry points to that file.
 
 **Verify your download (SHA-256):** in PowerShell, go to the folder that holds the downloaded file and run:
 
@@ -81,11 +81,12 @@ is an optional GitHub update check that you can switch off.
 *Captured from a two-monitor Windows desktop: the video is playing in the desktop layer, and the
 library window floats above it.*
 
-- **Version:** 1.3.6
+- **Version:** 1.3.7
 - **Supported systems:** Windows 10 (64-bit) and Windows 11
 - **One installer, no extra downloads:** runtime components ship with Windows
-- **New in 1.3.6:** redesigned Home, Library, Displays, Settings and About pages, built on the visual redesign from 1.3.5. The About page now shows the correct version. The 1.3.5 build reported 1.3.4, so its update check kept offering 1.3.5.
-- **Still included from 1.3.4:** reliability and housekeeping — the fullscreen watcher now polls at 10s when its
+- **New in 1.3.7:** visualizer reliability — a steady ~30 fps render loop, no drawing or FFT work while the desktop is silent, and settings that survive one invalid value. See section 22.
+- **Included from 1.3.6:** redesigned Home, Library, Displays, Settings and About pages. The About page shows the correct version.
+- **Still included from 1.3.4:** reliability and housekeeping — the fullscreen watcher polls at 10s when its
   hook is active (2s only when the hook failed), and the 5s health check skips rebuilding the
   wallpaper plan when the monitor topology has not changed. All 1.3.x fixes are included.
 - **License:** MIT — see [section 23](#23-license).
@@ -639,15 +640,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\preview-play-test.ps1 
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\auto-switch-test.ps1 -VideoA $video -VideoB $otherVideo
 ```
 
-Two checks are built into the application itself and need no extra tooling:
+Three checks are built into the application itself and need no extra tooling:
 
 ```
-VulcansLivingWP.exe --layout-test=<folder>   multi-monitor modes, migration, live engine
-VulcansLivingWP.exe --update-test=<folder>   version maths, release parser, GitHub, offline path
+VulcansLivingWP.exe --layout-test=<folder>      multi-monitor modes, migration, live engine
+VulcansLivingWP.exe --update-test=<folder>      version maths, release parser, GitHub, offline path
+VulcansLivingWP.exe --visualizer-test=<folder>  audio capture, FFT, rendering, idle CPU, settings
 ```
 
-Both write a full report to the given folder, print PASS/FAIL lines, and return exit code 0 only
-when every check passed. The layout test uses the real desktop layer and the monitors that are
+All three write a full report to the given folder, print PASS/FAIL lines, and return exit code 0 only
+when every check passed. The visualizer test uses real system audio, so its silence checks
+("Silence is detected…", "Silent desktop costs little CPU") only pass while nothing is audible on
+the default playback device. The layout test uses the real desktop layer and the monitors that are
 connected at that moment; if only one screen is attached the two-screen checks are reported as
 `SKIP`, never as passes. `docs/MULTI-MONITOR.md` explains what each check proves.
 
@@ -659,6 +663,25 @@ the application.
 ---
 
 ## 22. Version history
+
+### 1.3.7
+
+Visualizer reliability and settings repair:
+
+- **The visualizer holds ~30 fps with real audio.** The render loop used a 33 ms `DispatcherTimer`,
+  which Windows rounds up to three 15.6 ms ticks (46.9 ms = 21 fps). It now follows each WPF frame
+  (`CompositionTarget.Rendering`) and draws at most every 33 ms. The analyzer also keeps its 33 ms
+  hop timing instead of restarting it on every 10 ms audio packet, which dropped steps under normal
+  capture jitter.
+- **Silence stops drawing and analysis work.** When the stream goes quiet the overlay paints one last
+  fade-out frame and then stops repainting until sound returns. While silent, the analyzer skips the
+  FFT and only fades the bars to zero. The 4 Hz idle probe notices new sound and restores 30 fps.
+- **One invalid value no longer wipes every setting.** An unknown enum number in `settings.xml`
+  (from an edited file or a newer build) made the whole file unreadable, so every preference —
+  including the current wallpaper, Start with Windows and auto-switch — fell back to defaults. Only
+  the invalid element is now dropped and every other saved value is kept. No settings format
+  change.
+- No change to wallpaper playback, monitors, tray, update check or uninstall behaviour.
 
 ### 1.3.6
 
@@ -815,4 +838,4 @@ The full text is in the [LICENSE](LICENSE) file.
 
 ---
 
-*VulcansLivingWP 1.3.6 — free animated video wallpapers for Windows.*
+*VulcansLivingWP 1.3.7 — free animated video wallpapers for Windows.*

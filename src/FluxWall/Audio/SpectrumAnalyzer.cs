@@ -52,6 +52,7 @@ namespace FluxWall.Audio
         long _lastStepMs = long.MinValue;
         long _lastLoudMs;
         int _frames;
+        int _analyses;
 
         public SpectrumAnalyzer(int sampleRate, int bars)
         {
@@ -61,6 +62,10 @@ namespace FluxWall.Audio
         public int Bars { get { lock (_gate) return _bars; } }
         public int SampleRate { get { lock (_gate) return _sampleRate; } }
         public int Frames { get { lock (_gate) return _frames; } }
+
+        /// <summary>Number of FFTs actually computed. Silence skips the FFT, so this
+        /// stays flat while the stream is quiet (checked by the self-test).</summary>
+        public int Analyses { get { lock (_gate) return _analyses; } }
         public float Level { get { lock (_gate) return _level; } }
         public bool Silent { get { lock (_gate) return _silent; } }
 
@@ -137,8 +142,18 @@ namespace FluxWall.Audio
             long now = NowMs();
             lock (_gate)
             {
-                if (_lastStepMs != long.MinValue && now - _lastStepMs < HopMs) return false;
-                _lastStepMs = now;
+                if (_lastStepMs == long.MinValue)
+                {
+                    _lastStepMs = now;
+                    return StepCore(now);
+                }
+                long elapsed = now - _lastStepMs;
+                if (elapsed < HopMs) return false;
+                // Advance by whole hops instead of snapping to "now". Audio packets
+                // arrive every ~10 ms, so snapping made every second hop take 40 ms and
+                // capped the display at 25 fps (21 fps on real hardware).
+                _lastStepMs += (elapsed / HopMs) * HopMs;
+                if (now - _lastStepMs > HopMs) _lastStepMs = now;
                 return StepCore(now);
             }
         }
@@ -188,7 +203,17 @@ namespace FluxWall.Audio
 
                 bool loud = rawPeak * gain > 0.002f;
                 if (loud) _lastLoudMs = now;
-                _silent = !loud && now - _lastLoudMs > 1200;
+                bool silent = !loud && now - _lastLoudMs > 1200;
+                if (silent && _silent)
+                {
+                    // Already silent and everything has faded out: skip the FFT and the
+                    // bar loop. A quiet desktop then costs almost no analyser CPU.
+                    DecayOnly();
+                    _frames++;
+                    return true;
+                }
+                _silent = silent;
+                _analyses++;
 
                 Fft(_re, _im);
 

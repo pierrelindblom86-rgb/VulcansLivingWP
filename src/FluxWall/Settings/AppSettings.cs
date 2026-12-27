@@ -338,8 +338,12 @@ namespace FluxWall.Settings
                 if (File.Exists(path))
                 {
                     var ser = new XmlSerializer(typeof(AppSettings));
-                    using (var fs = File.OpenRead(path))
-                        _current = (AppSettings)ser.Deserialize(fs);
+                    // XmlSerializer rejects the whole file when one enum element holds an
+                    // unknown number (an edited file or a newer build). Drop only those
+                    // elements first, so every other saved setting survives.
+                    string xml = RepairEnumElements(File.ReadAllText(path));
+                    using (var reader = new StringReader(xml))
+                        _current = (AppSettings)ser.Deserialize(reader);
                 }
             }
             catch (Exception e)
@@ -348,6 +352,43 @@ namespace FluxWall.Settings
             }
             if (_current == null) _current = new AppSettings();
             _current.Normalize();
+        }
+
+        /// <summary>
+        /// Removes top-level enum elements whose text is not a defined member of the
+        /// property's enum. A removed element falls back to the property default.
+        /// Non-enum and malformed XML is left untouched (the caller handles failure).
+        /// </summary>
+        static string RepairEnumElements(string xml)
+        {
+            try
+            {
+                var doc = System.Xml.Linq.XDocument.Parse(xml);
+                var root = doc.Root;
+                if (root == null) return xml;
+                var type = typeof(AppSettings);
+                bool changed = false;
+                foreach (var element in new List<System.Xml.Linq.XElement>(root.Elements()))
+                {
+                    var property = type.GetProperty(element.Name.LocalName);
+                    if (property == null || !property.PropertyType.IsEnum) continue;
+                    bool valid;
+                    try
+                    {
+                        object parsed = Enum.Parse(property.PropertyType, element.Value.Trim(), false);
+                        valid = Enum.IsDefined(property.PropertyType, parsed);
+                    }
+                    catch { valid = false; }
+                    if (valid) continue;
+                    element.Remove();
+                    changed = true;
+                }
+                return changed ? doc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting) : xml;
+            }
+            catch
+            {
+                return xml;
+            }
         }
 
         public static void Save()

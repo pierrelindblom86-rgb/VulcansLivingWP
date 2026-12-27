@@ -206,6 +206,20 @@ namespace FluxWall.Visualizer
                 string.Format("level={0:F3} silent={1} maxBar={2:F3}",
                     silentFrame.Level, silentFrame.Silent, Max(silentFrame.Bars)));
 
+            // A silent stream must not keep running the FFT on every tick.
+            var skipAnalyzer = new SpectrumAnalyzer(48000, 48);
+            Feed(skipAnalyzer, Tone(48000, 1000, 0.3, 0.5f));
+            Thread.Sleep(1300);
+            skipAnalyzer.Write(new float[48000], 48000);
+            for (int i = 0; i < 5; i++) skipAnalyzer.AnalyzeNow();
+            int fftsBefore = skipAnalyzer.Analyses;
+            for (int i = 0; i < 30; i++) skipAnalyzer.AnalyzeNow();
+            int fftsDuringSilence = skipAnalyzer.Analyses - fftsBefore;
+            Check("Silent input skips FFT work",
+                skipAnalyzer.Silent && fftsDuringSilence == 0 && skipAnalyzer.Level < 0.01f,
+                string.Format("FFTs while silent={0}, level={1:F3}, silent={2}",
+                    fftsDuringSilence, skipAnalyzer.Level, skipAnalyzer.Silent));
+
             // Sensitivity is a gain on the same audio.
             var quiet = new SpectrumAnalyzer(48000, 48);
             quiet.SetResponse(60, 60, true);

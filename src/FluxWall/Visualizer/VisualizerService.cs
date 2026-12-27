@@ -21,7 +21,8 @@ namespace FluxWall.Visualizer
     /// </summary>
     public sealed class VisualizerService : IDisposable
     {
-        static readonly TimeSpan ActiveInterval = TimeSpan.FromMilliseconds(33);  // ~30 fps
+        // The active ~30 fps loop runs on CompositionTarget.Rendering, throttled to
+        // 33 ms (see OnFrameRendering); only the silent probe uses this timer.
         static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(250);   // silent screen
 
         readonly AppSettings _settings;
@@ -33,7 +34,10 @@ namespace FluxWall.Visualizer
         VisualizerWindow _window;
         LoopbackCapture _capture;
         SpectrumAnalyzer _analyzer;
-        DispatcherTimer _timer;
+        DispatcherTimer _timer;                 // idle probe: 4 Hz while silent
+        bool _renderingHooked;                  // vsync-driven loop while audio plays
+        readonly System.Diagnostics.Stopwatch _renderClock = new System.Diagnostics.Stopwatch();
+        long _lastFrameTicks;
         bool _disposed;
         bool _suspended;
         int _lastProduced = -1;
@@ -406,9 +410,13 @@ namespace FluxWall.Visualizer
         {
             if (_timer == null)
             {
+                // A 33 ms DispatcherTimer is rounded up to three 15.6 ms system timer
+                // ticks (46.9 ms = 21 fps). The active 30 fps loop is therefore driven by
+                // CompositionTarget.Rendering (one event per WPF frame) and this coarse
+                // timer only probes for sound while the desktop is silent.
                 _timer = new DispatcherTimer(DispatcherPriority.Render, _dispatcher)
                 {
-                    Interval = ActiveInterval,
+                    Interval = IdleInterval,
                 };
                 _timer.Tick += (s, e) => RenderTick();
             }
@@ -417,14 +425,51 @@ namespace FluxWall.Visualizer
 
         void StopTimer()
         {
+            SetActiveRendering(false);
             if (_timer == null) return;
             try { _timer.Stop(); } catch { }
             _timer = null;
         }
 
+        void SetActiveRendering(bool active)
+        {
+            if (active == _renderingHooked) return;
+            if (active)
+            {
+                _renderClock.Restart();
+                _lastFrameTicks = 0;
+                CompositionTarget.Rendering += OnFrameRendering;
+                _renderingHooked = true;
+            }
+            else
+            {
+                CompositionTarget.Rendering -= OnFrameRendering;
+                _renderingHooked = false;
+                _renderClock.Stop();
+            }
+        }
+
+        void OnFrameRendering(object sender, EventArgs e)
+        {
+            if (!_renderingHooked) return;
+            long now = _renderClock.ElapsedTicks;
+            long interval = System.Diagnostics.Stopwatch.Frequency / 30; // 33.3 ms
+            if (now - _lastFrameTicks < interval) return;
+            // Keep the 33 ms phase instead of snapping to "now": on a 48 Hz compositor
+            // every other vsync is 41.7 ms, which snapped down to 24 fps.
+            _lastFrameTicks += interval;
+            if (now - _lastFrameTicks >= interval) _lastFrameTicks = now; // no backlog
+            RenderTick();
+        }
+
         void RenderTick()
         {
             if (_window == null || _analyzer == null) return;
+            if (_disposed || _suspended || !_window.IsVisible)
+            {
+                SetActiveRendering(false);
+                return;
+            }
             try
             {
                 var s = Settings;
@@ -435,17 +480,21 @@ namespace FluxWall.Visualizer
                 int produced;
                 _analyzer.CopyFrame(_bars, _peaks, _wave, out level, out silent, out produced);
                 CurrentLevel = level;
+                bool wasSilent = IsSilent;
                 IsSilent = silent;
 
                 bool fresh = produced != _lastProduced;
-                if (fresh)
+                // Paint the frame that fades the bars out, then stop painting while the
+                // stream stays silent. The window keeps its last transparent frame, so an
+                // idle desktop costs no paints and no redraws.
+                if (fresh && (!silent || !wasSilent))
                 {
                     _lastProduced = produced;
                     _window.Element.SetFrame(_bars, _peaks, _wave, level);
                     _framesRendered++;
                 }
 
-                bool active = level > 0.001f;
+                bool active = !silent && level > 0.001f;
                 if (!active)
                 {
                     for (int i = 0; i < _bars.Length; i++)
@@ -457,10 +506,9 @@ namespace FluxWall.Visualizer
                         if (Math.Abs(_wave[i]) > 0.004f) { active = true; break; }
                 }
 
-                // Nothing on screen and nothing to show: probe only 4×/s. Any sound
-                // brings the 30 fps loop straight back.
-                var wanted = active ? ActiveInterval : IdleInterval;
-                if (_timer != null && _timer.Interval != wanted) _timer.Interval = wanted;
+                // Nothing on screen and nothing to show: the vsync hook is detached and
+                // the 4 Hz probe takes over. Any sound attaches the 30 fps loop again.
+                SetActiveRendering(active);
             }
             catch (Exception e)
             {
