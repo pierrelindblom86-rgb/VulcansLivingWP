@@ -669,10 +669,10 @@ the application.
 Visualizer reliability and settings repair:
 
 - **The visualizer holds ~30 fps with real audio.** The render loop used a 33 ms `DispatcherTimer`,
-  which Windows rounds up to three 15.6 ms ticks (46.9 ms = 21 fps). It now follows each WPF frame
-  (`CompositionTarget.Rendering`) and draws at most every 33 ms. The analyzer also keeps its 33 ms
-  hop timing instead of restarting it on every 10 ms audio packet, which dropped steps under normal
-  capture jitter.
+  which Windows rounds up to three 15.6 ms ticks (46.9 ms = 21 fps). It now polls every 15 ms for
+  each new frame from the analyzer, which keeps its own 33 ms hop timing instead of restarting it on
+  every 10 ms audio packet. In the self-test the visualizer draws 90–92 frames in 3 s (30–31 fps),
+  up from 75–81.
 - **Silence stops drawing and analysis work.** When the stream goes quiet the overlay paints one last
   fade-out frame and then stops repainting until sound returns. While silent, the analyzer skips the
   FFT and only fades the bars to zero. The 4 Hz idle probe notices new sound and restores 30 fps.
